@@ -54,6 +54,8 @@ $profileMessage = "";
 $profileError = "";
 
 $currentPic = "https://placehold.co/150x150/0d6efd/ffffff?text=User";
+$currentEmail = "";
+$storedPassword = "";
 $currentFirstname = "";
 $currentLastname = "";
 $currentMobileno = "";
@@ -67,6 +69,8 @@ $loadResult = sqlsrv_query($conn, $loadSql);
 if ($loadResult != false) {
     $row = sqlsrv_fetch_array($loadResult, SQLSRV_FETCH_ASSOC);
     if ($row != null) {
+        $currentEmail = (string)$row["email"];
+        $storedPassword = (string)$row["pass"];
         if ($row["profile_pic"] != "") {
             $currentPic = $row["profile_pic"];
         }
@@ -83,51 +87,111 @@ if ($loadResult != false) {
 }
 
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $firstname = trim($_POST["firstname"]);
-    $lastname = trim($_POST["lastname"]);
-    $mobileno = trim($_POST["mobileno"]);
-    $city = trim($_POST["city"]);
-    $preferredSports = trim($_POST["preferred_sports"]);
-    $skillLevel = $_POST["skill_level"];
-    $bio = trim($_POST["bio"]);
-    $newPic = $currentPic;
+    $email = isset($_POST["email"]) ? trim((string)$_POST["email"]) : $currentEmail;
+    $currentPasswordInput = isset($_POST["current_password"]) ? (string)$_POST["current_password"] : "";
+    $newPassword = isset($_POST["new_password"]) ? (string)$_POST["new_password"] : "";
+    $confirmPassword = isset($_POST["confirm_password"]) ? (string)$_POST["confirm_password"] : "";
+    $emailChanged = strtolower($email) != strtolower($currentEmail);
+    $passwordChanged = $newPassword != "";
+    $currentEmail = $email;
 
-    if ($_POST["profile_pic_url"] != "") {
-        $newPic = trim($_POST["profile_pic_url"]);
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 120) {
+        $profileError = "Enter a valid email address up to 120 characters.";
+    } elseif ($passwordChanged && strlen($newPassword) < 8) {
+        $profileError = "Use at least 8 characters for a new password.";
+    } elseif ($passwordChanged && $newPassword != $confirmPassword) {
+        $profileError = "The new password and confirmation do not match.";
+    } elseif (!$passwordChanged && $confirmPassword != "") {
+        $profileError = "Enter a new password before confirming it.";
     }
 
-    if (isset($_FILES["profile_pic_file"]) && $_FILES["profile_pic_file"]["name"] != "") {
-        $uploadDir = "uploads/";
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+    if ($profileError == "" && ($emailChanged || $passwordChanged)) {
+        $passwordInfo = password_get_info($storedPassword);
+        $passwordAlgorithm = isset($passwordInfo["algoName"]) ? $passwordInfo["algoName"] : "";
+        $isPasswordHash = ($passwordAlgorithm != "" && $passwordAlgorithm != "unknown");
+        if (isset($passwordInfo["algo"]) && $passwordInfo["algo"] !== 0 && $passwordInfo["algo"] !== null) {
+            $isPasswordHash = true;
         }
-        $fileName = time() . "_" . preg_replace("/[^A-Za-z0-9._-]/", "_", basename($_FILES["profile_pic_file"]["name"]));
-        $targetPath = $uploadDir . $fileName;
-        if (move_uploaded_file($_FILES["profile_pic_file"]["tmp_name"], $targetPath)) {
-            $newPic = $targetPath;
+        $passwordIsValid = $isPasswordHash
+            ? password_verify($currentPasswordInput, $storedPassword)
+            : hash_equals($storedPassword, $currentPasswordInput);
+
+        if ($currentPasswordInput == "") {
+            $profileError = "Enter your current password to change the email or password.";
+        } elseif (!$passwordIsValid) {
+            $profileError = "Your current password is not correct.";
         }
     }
 
-    $updateSql = "UPDATE FP_USERS SET firstname = " . sqlLiteral($firstname) . ", lastname = " . sqlLiteral($lastname) .
-        ", mobileno = " . sqlLiteral($mobileno) . ", city = " . sqlLiteral($city) .
-        ", preferred_sports = " . sqlLiteral($preferredSports) . ", skill_level = " . sqlLiteral($skillLevel) .
-        ", bio = " . sqlLiteral($bio) . ", profile_pic = " . sqlLiteral($newPic) .
-        " WHERE id = " . sqlInteger($userId);
-    $updateResult = sqlsrv_query($conn, $updateSql);
+    if ($profileError == "" && $emailChanged) {
+        $emailCheckSql = "SELECT id FROM FP_USERS WHERE email = " . sqlLiteral($email) . " AND id <> " . sqlInteger($userId);
+        $emailCheck = sqlsrv_query($conn, $emailCheckSql);
+        if ($emailCheck == false) {
+            $profileError = "Could not check whether that email is already in use.";
+        } elseif (sqlsrv_fetch_array($emailCheck, SQLSRV_FETCH_ASSOC) != null) {
+            $profileError = "That email address is already connected to another account.";
+        }
+    }
 
-    if ($updateResult != false) {
-        $_SESSION["fullname"] = $firstname . " " . $lastname;
-        $profileMessage = "Profile updated.";
-        $currentPic = $newPic;
-        $currentFirstname = $firstname;
-        $currentLastname = $lastname;
-        $currentMobileno = $mobileno;
-        $currentCity = $city;
-        $currentSports = $preferredSports;
-        $currentSkill = $skillLevel;
-        $currentBio = $bio;
-    } else {
-        $profileError = "Could not update profile.";
+    if ($profileError == "") {
+        $firstname = isset($_POST["firstname"]) ? trim((string)$_POST["firstname"]) : "";
+        $lastname = isset($_POST["lastname"]) ? trim((string)$_POST["lastname"]) : "";
+        $mobileno = isset($_POST["mobileno"]) ? trim((string)$_POST["mobileno"]) : "";
+        $city = isset($_POST["city"]) ? trim((string)$_POST["city"]) : "";
+        $preferredSports = isset($_POST["preferred_sports"]) ? trim((string)$_POST["preferred_sports"]) : "";
+        $skillLevel = isset($_POST["skill_level"]) ? trim((string)$_POST["skill_level"]) : "Beginner";
+        $bio = isset($_POST["bio"]) ? trim((string)$_POST["bio"]) : "";
+        $newPic = $currentPic;
+
+        if (isset($_POST["profile_pic_url"]) && trim((string)$_POST["profile_pic_url"]) != "") {
+            $newPic = trim((string)$_POST["profile_pic_url"]);
+        }
+
+        if (isset($_FILES["profile_pic_file"]) && $_FILES["profile_pic_file"]["name"] != "") {
+            $uploadDir = "uploads/";
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+            $fileName = time() . "_" . preg_replace("/[^A-Za-z0-9._-]/", "_", basename($_FILES["profile_pic_file"]["name"]));
+            $targetPath = $uploadDir . $fileName;
+            if (move_uploaded_file($_FILES["profile_pic_file"]["tmp_name"], $targetPath)) {
+                $newPic = $targetPath;
+            }
+        }
+
+        $updateSql = "UPDATE FP_USERS SET email = " . sqlLiteral($email) . ", firstname = " . sqlLiteral($firstname) . ", lastname = " . sqlLiteral($lastname) .
+            ", mobileno = " . sqlLiteral($mobileno) . ", city = " . sqlLiteral($city) .
+            ", preferred_sports = " . sqlLiteral($preferredSports) . ", skill_level = " . sqlLiteral($skillLevel) .
+            ", bio = " . sqlLiteral($bio) . ", profile_pic = " . sqlLiteral($newPic);
+        if ($passwordChanged) {
+            $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT);
+            if ($passwordHash == false) {
+                $profileError = "Could not secure the new password.";
+            } else {
+                $updateSql .= ", pass = " . sqlLiteral($passwordHash);
+            }
+        }
+        $updateSql .= " WHERE id = " . sqlInteger($userId);
+
+        if ($profileError == "") {
+            $updateResult = sqlsrv_query($conn, $updateSql);
+            if ($updateResult != false) {
+                $_SESSION["fullname"] = $firstname . " " . $lastname;
+                $_SESSION["email"] = $email;
+                $profileMessage = "Profile updated.";
+                $currentPic = $newPic;
+                $currentFirstname = $firstname;
+                $currentLastname = $lastname;
+                $currentMobileno = $mobileno;
+                $currentCity = $city;
+                $currentSports = $preferredSports;
+                $currentSkill = $skillLevel;
+                $currentBio = $bio;
+                $storedPassword = $passwordChanged ? $passwordHash : $storedPassword;
+            } else {
+                $profileError = "Could not update profile. Check the entered details and try again.";
+            }
+        }
     }
 }
 ?>
@@ -182,8 +246,32 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                   </div>
                   <div class="mb-4">
                     <label for="profile_pic_url" class="form-label">Or Image URL / Path</label>
-                    <input type="text" class="form-control" id="profile_pic_url" name="profile_pic_url" value="<?php print $currentPic; ?>">
+                  <input type="text" class="form-control" id="profile_pic_url" name="profile_pic_url" value="<?php print htmlspecialchars($currentPic, ENT_QUOTES, "UTF-8"); ?>">
                   </div>
+
+                <fieldset class="account-access-fields mb-4">
+                  <legend class="h5 fw-bold mb-1">Account Access</legend>
+                  <p class="small text-muted mb-3">Players and facility managers can update their email and password here.</p>
+                  <div class="mb-3">
+                    <label for="email" class="form-label">Email Address *</label>
+                    <input type="email" class="form-control" id="email" name="email" value="<?php print htmlspecialchars($currentEmail, ENT_QUOTES, "UTF-8"); ?>" maxlength="120" autocomplete="email" required>
+                  </div>
+                  <div class="mb-3">
+                    <label for="current_password" class="form-label">Current Password <span class="text-muted fw-normal">(required to change email or password)</span></label>
+                    <input type="password" class="form-control" id="current_password" name="current_password" autocomplete="current-password">
+                  </div>
+                  <div class="row g-3">
+                    <div class="col-12 col-md-6">
+                      <label for="new_password" class="form-label">New Password</label>
+                      <input type="password" class="form-control" id="new_password" name="new_password" minlength="8" autocomplete="new-password" aria-describedby="passwordHelp">
+                    </div>
+                    <div class="col-12 col-md-6">
+                      <label for="confirm_password" class="form-label">Confirm New Password</label>
+                      <input type="password" class="form-control" id="confirm_password" name="confirm_password" minlength="8" autocomplete="new-password">
+                    </div>
+                  </div>
+                  <div id="passwordHelp" class="form-text">Leave both new-password fields blank to keep your current password. New passwords need at least 8 characters.</div>
+                </fieldset>
 
                   <div class="row g-3 mb-3">
                     <div class="col-12 col-md-6">

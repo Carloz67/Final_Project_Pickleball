@@ -158,6 +158,65 @@ body.player-dash .navbar {
   background: var(--pk-surface);
 }
 
+.booking-court-image {
+  display: block;
+  width: 100%;
+  height: 165px;
+  object-fit: cover;
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: var(--pk-court-light);
+}
+
+.court-card-image {
+  display: block;
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+  background: var(--pk-court-light);
+}
+
+.court-photo-missing {
+  display: grid;
+  min-height: 190px;
+  place-items: center;
+  padding: 1rem;
+  background: var(--pk-court-light);
+  color: var(--pk-court-dark);
+  text-align: center;
+  font-weight: 600;
+}
+
+.booking-court-photo-missing {
+  min-height: 165px;
+}
+
+.admin-court-photo-missing {
+  display: grid;
+  width: 88px;
+  height: 60px;
+  place-items: center;
+  padding: 0.25rem;
+  border: 1px solid var(--pk-border);
+  border-radius: 0.35rem;
+  background: var(--pk-court-light);
+  color: var(--pk-court-dark);
+  text-align: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.court-listing-card {
+  overflow: hidden;
+}
+
+.court-listing-card .court-card-image {
+  display: block;
+  width: 100%;
+  height: 190px;
+  object-fit: cover;
+  background: var(--pk-court-light);
+}
+
 .court-booking-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

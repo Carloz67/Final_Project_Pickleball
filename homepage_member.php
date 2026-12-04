@@ -115,12 +115,22 @@ if ($courtRes != false) {
           <p class="text-muted">Courts listed by facility managers on PikUrBal.</p>
         </div>
         <?php if (count($addedCourts) == 0) { ?>
-          <p class="text-center text-muted mb-0">No courts listed yet.</p>
+          <p class="text-center text-muted mb-0">No courts are listed yet. Court photos will appear when a facility manager uploads them.</p>
         <?php } else { ?>
         <div class="row g-4">
-          <?php foreach ($addedCourts as $court) { ?>
+          <?php foreach ($addedCourts as $court) {
+            $courtPic = str_replace("\\", "/", trim((string)$court["court_pic"]));
+            if (strtolower(substr($courtPic, 0, 8)) != "uploads/" || strpos($courtPic, "..") !== false) {
+              $courtPic = "";
+            }
+          ?>
           <div class="col-12 col-md-4">
-            <div class="card h-100 shadow-sm border-0">
+            <article class="card h-100 shadow-sm border-0 court-listing-card">
+              <?php if ($courtPic != "") { ?>
+              <img class="court-card-image" src="<?php print htmlspecialchars($courtPic, ENT_QUOTES, "UTF-8"); ?>" alt="<?php print htmlspecialchars($court["court_name"], ENT_QUOTES, "UTF-8"); ?> court" loading="lazy">
+              <?php } else { ?>
+              <div class="court-photo-missing">Court photo not uploaded</div>
+              <?php } ?>
               <div class="card-body">
                 <span class="badge bg-primary mb-2"><?php print $court["location"]; ?></span>
                 <h5 class="card-title fw-bold"><?php print $court["court_name"]; ?></h5>
@@ -129,7 +139,7 @@ if ($courtRes != false) {
                 </p>
                 <span class="badge bg-success">P<?php print $court["hourly_rate"]; ?> / hr</span>
               </div>
-            </div>
+            </article>
           </div>
           <?php } ?>
         </div>

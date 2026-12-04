@@ -31,3 +31,16 @@ main.bg-light > .container > .row > div > .d-flex .text-muted {
   background-color: var(--pk-court);
   border-color: var(--pk-court);
 }
+
+.account-access-fields {
+  padding: 1.25rem;
+  border: 1px solid var(--pk-border);
+  border-radius: 0.75rem;
+  background: #f7faf9;
+}
+
+.account-access-fields legend {
+  float: none;
+  width: auto;
+  color: var(--pk-court-dark);
+}

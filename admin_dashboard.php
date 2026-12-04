@@ -54,7 +54,6 @@ if ($conn == false) {
 
 $statusMessage = "";
 $statusType = "success";
-$defaultCourtPic = "https://static.vecteezy.com/system/resources/thumbnails/035/916/700/small_2x/cool-editable-pickleball-background-for-any-graphic-purpose-vector.jpg";
 
 $profilePic = "https://placehold.co/150x150/198754/ffffff?text=Admin";
 $adminName = "Facility Manager / Admin";
@@ -89,29 +88,47 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $location = trim($_POST["courtLocation"]);
         $courtType = trim($_POST["courtType"]);
         $rate = (float)$_POST["courtRate"];
-        $courtPic = trim($_POST["courtPicUrl"]);
-        if ($courtPic == "") {
-            $courtPic = $defaultCourtPic;
-        }
-        if (isset($_FILES["courtPicFile"]) && $_FILES["courtPicFile"]["name"] != "") {
-            $uploadDir = "uploads/";
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
-            $fileName = time() . "_" . preg_replace("/[^A-Za-z0-9._-]/", "_", basename($_FILES["courtPicFile"]["name"]));
-            $targetPath = $uploadDir . $fileName;
-            if (move_uploaded_file($_FILES["courtPicFile"]["tmp_name"], $targetPath)) {
-                $courtPic = $targetPath;
-            }
-        }
-        $sql = "INSERT INTO FP_COURTS (court_name, location, court_type, hourly_rate, status, court_pic) VALUES (" . sqlLiteral($courtName) . ", " . sqlLiteral($location) . ", " . sqlLiteral($courtType) . ", " . sqlDecimal($rate) . ", 'ACTIVE', " . sqlLiteral($courtPic) . ")";
-        $result = sqlsrv_query($conn, $sql);
-        if ($result != false) {
-            $statusMessage = "Court listed: " . $courtName . ".";
-            $statusType = "success";
+        $courtPic = "";
+        $courtPicUploadError = "";
+        if (!isset($_FILES["courtPicFile"]) || $_FILES["courtPicFile"]["error"] == UPLOAD_ERR_NO_FILE) {
+            $courtPicUploadError = "Upload the court's photo before listing it.";
+        } elseif ($_FILES["courtPicFile"]["error"] != UPLOAD_ERR_OK) {
+            $courtPicUploadError = "The court photo upload failed. Choose the image again and retry.";
+        } elseif ($_FILES["courtPicFile"]["size"] > 8388608) {
+            $courtPicUploadError = "The court photo must be 8 MB or smaller.";
         } else {
-            $statusMessage = "Could not list court.";
+            $imageInfo = @getimagesize($_FILES["courtPicFile"]["tmp_name"]);
+            $imageExtensions = array(IMAGETYPE_JPEG => "jpg", IMAGETYPE_PNG => "png", IMAGETYPE_GIF => "gif", IMAGETYPE_WEBP => "webp");
+            if ($imageInfo == false || !isset($imageExtensions[$imageInfo[2]])) {
+                $courtPicUploadError = "Choose a valid JPG, PNG, GIF, or WebP image.";
+            } else {
+                $uploadDir = __DIR__ . DIRECTORY_SEPARATOR . "uploads";
+                if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
+                    $courtPicUploadError = "The uploads folder could not be created.";
+                } else {
+                    $fileName = "court_" . str_replace(".", "", uniqid("", true)) . "." . $imageExtensions[$imageInfo[2]];
+                    $absolutePath = $uploadDir . DIRECTORY_SEPARATOR . $fileName;
+                    if (move_uploaded_file($_FILES["courtPicFile"]["tmp_name"], $absolutePath)) {
+                        $courtPic = "uploads/" . $fileName;
+                    } else {
+                        $courtPicUploadError = "The court photo could not be saved. Check the uploads folder and retry.";
+                    }
+                }
+            }
+        }
+        if ($courtPicUploadError != "") {
+            $statusMessage = $courtPicUploadError;
             $statusType = "danger";
+        } else {
+            $sql = "INSERT INTO FP_COURTS (court_name, location, court_type, hourly_rate, status, court_pic) VALUES (" . sqlLiteral($courtName) . ", " . sqlLiteral($location) . ", " . sqlLiteral($courtType) . ", " . sqlDecimal($rate) . ", 'ACTIVE', " . sqlLiteral($courtPic) . ")";
+            $result = sqlsrv_query($conn, $sql);
+            if ($result != false) {
+                $statusMessage = "Court listed with its uploaded photo: " . $courtName . ".";
+                $statusType = "success";
+            } else {
+                $statusMessage = "Could not list court.";
+                $statusType = "danger";
+            }
         }
     } elseif ($actionType == "update_court") {
         $courtId = (int)$_POST["courtId"];
@@ -120,29 +137,55 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $courtType = trim($_POST["courtType"]);
         $rate = (float)$_POST["courtRate"];
         $courtStatus = $_POST["courtStatus"];
-        $courtPic = trim($_POST["courtPicUrl"]);
-        if ($courtPic == "") {
-            $courtPic = $defaultCourtPic;
+        $courtPicLookupSql = "SELECT court_pic FROM FP_COURTS WHERE id = " . sqlInteger($courtId);
+        $courtPicLookup = sqlsrv_query($conn, $courtPicLookupSql);
+        $courtPicRow = $courtPicLookup != false ? sqlsrv_fetch_array($courtPicLookup, SQLSRV_FETCH_ASSOC) : null;
+        $courtPicUploadError = "";
+        $courtPic = $courtPicRow != null ? str_replace("\\", "/", trim((string)$courtPicRow["court_pic"])) : "";
+        if ($courtPicLookup == false || $courtPicRow == null) {
+            $courtPicUploadError = "The court record could not be loaded. Refresh and try again.";
+        } elseif (strtolower(substr($courtPic, 0, 8)) != "uploads/" || strpos($courtPic, "..") !== false) {
+            $courtPic = "";
         }
-        if (isset($_FILES["courtPicFile"]) && $_FILES["courtPicFile"]["name"] != "") {
-            $uploadDir = "uploads/";
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
-            $fileName = time() . "_" . preg_replace("/[^A-Za-z0-9._-]/", "_", basename($_FILES["courtPicFile"]["name"]));
-            $targetPath = $uploadDir . $fileName;
-            if (move_uploaded_file($_FILES["courtPicFile"]["tmp_name"], $targetPath)) {
-                $courtPic = $targetPath;
+        if ($courtPicUploadError == "" && isset($_FILES["courtPicFile"]) && $_FILES["courtPicFile"]["error"] != UPLOAD_ERR_NO_FILE) {
+            if ($_FILES["courtPicFile"]["error"] != UPLOAD_ERR_OK) {
+                $courtPicUploadError = "The replacement photo upload failed. Choose the image again and retry.";
+            } elseif ($_FILES["courtPicFile"]["size"] > 8388608) {
+                $courtPicUploadError = "The court photo must be 8 MB or smaller.";
+            } else {
+                $imageInfo = @getimagesize($_FILES["courtPicFile"]["tmp_name"]);
+                $imageExtensions = array(IMAGETYPE_JPEG => "jpg", IMAGETYPE_PNG => "png", IMAGETYPE_GIF => "gif", IMAGETYPE_WEBP => "webp");
+                if ($imageInfo == false || !isset($imageExtensions[$imageInfo[2]])) {
+                    $courtPicUploadError = "Choose a valid JPG, PNG, GIF, or WebP image.";
+                } else {
+                    $uploadDir = __DIR__ . DIRECTORY_SEPARATOR . "uploads";
+                    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
+                        $courtPicUploadError = "The uploads folder could not be created.";
+                    } else {
+                        $fileName = "court_" . str_replace(".", "", uniqid("", true)) . "." . $imageExtensions[$imageInfo[2]];
+                        $absolutePath = $uploadDir . DIRECTORY_SEPARATOR . $fileName;
+                        if (move_uploaded_file($_FILES["courtPicFile"]["tmp_name"], $absolutePath)) {
+                            $courtPic = "uploads/" . $fileName;
+                        } else {
+                            $courtPicUploadError = "The court photo could not be saved. Check the uploads folder and retry.";
+                        }
+                    }
+                }
             }
         }
-        $sql = "UPDATE FP_COURTS SET court_name = " . sqlLiteral($courtName) . ", location = " . sqlLiteral($location) . ", court_type = " . sqlLiteral($courtType) . ", hourly_rate = " . sqlDecimal($rate) . ", status = " . sqlLiteral($courtStatus) . ", court_pic = " . sqlLiteral($courtPic) . " WHERE id = " . sqlInteger($courtId);
-        $result = sqlsrv_query($conn, $sql);
-        if ($result != false) {
-            $statusMessage = "Court updated.";
-            $statusType = "success";
-        } else {
-            $statusMessage = "Could not update court.";
+        if ($courtPicUploadError != "") {
+            $statusMessage = $courtPicUploadError;
             $statusType = "danger";
+        } else {
+            $sql = "UPDATE FP_COURTS SET court_name = " . sqlLiteral($courtName) . ", location = " . sqlLiteral($location) . ", court_type = " . sqlLiteral($courtType) . ", hourly_rate = " . sqlDecimal($rate) . ", status = " . sqlLiteral($courtStatus) . ", court_pic = " . sqlLiteral($courtPic) . " WHERE id = " . sqlInteger($courtId);
+            $result = sqlsrv_query($conn, $sql);
+            if ($result != false) {
+                $statusMessage = $courtPic != "" ? "Court updated. Its uploaded photo is linked." : "Court details updated, but this court still needs an uploaded photo.";
+                $statusType = "success";
+            } else {
+                $statusMessage = "Could not update court.";
+                $statusType = "danger";
+            }
         }
     } elseif ($actionType == "delete_court") {
         $courtId = (int)$_POST["courtId"];
@@ -396,12 +439,9 @@ if ($inquiriesRes != false) {
                     <input type="number" step="0.01" class="form-control" id="courtRate" name="courtRate" placeholder="0.00" required>
                   </div>
                   <div class="col-12 col-md-6">
-                    <label for="courtPicFile" class="form-label fw-bold">Upload Court Picture</label>
-                    <input type="file" class="form-control" id="courtPicFile" name="courtPicFile" accept="image/*">
-                  </div>
-                  <div class="col-12 col-md-6">
-                    <label for="courtPicUrl" class="form-label fw-bold">Or Court Image URL / Path</label>
-                    <input type="text" class="form-control" id="courtPicUrl" name="courtPicUrl" placeholder="https://... or uploads/court.jpg">
+                    <label for="courtPicFile" class="form-label fw-bold">Upload Court Picture *</label>
+                    <input type="file" class="form-control" id="courtPicFile" name="courtPicFile" accept=".jpg,.jpeg,.png,.gif,.webp" required>
+                    <div class="form-text">Use a photo of this court (JPG, PNG, GIF, or WebP, up to 8 MB).</div>
                   </div>
                 </div>
                 <button type="submit" class="btn btn-primary mt-3">List Court</button>
@@ -429,7 +469,10 @@ if ($inquiriesRes != false) {
                 <?php } ?>
                 <?php foreach ($courtsList as $courtRow) { ?>
                 <?php
-                  $rowPic = $courtRow["court_pic"] != "" ? $courtRow["court_pic"] : $defaultCourtPic;
+                  $rowPic = str_replace("\\", "/", trim((string)$courtRow["court_pic"]));
+                  if (strtolower(substr($rowPic, 0, 8)) != "uploads/" || strpos($rowPic, "..") !== false) {
+                    $rowPic = "";
+                  }
                 ?>
                 <tr>
                   <td colspan="6">
@@ -437,7 +480,11 @@ if ($inquiriesRes != false) {
                       <input type="hidden" name="actionType" value="update_court">
                       <input type="hidden" name="courtId" value="<?php print $courtRow["id"]; ?>">
                       <div class="col-auto">
-                        <img src="<?php print $rowPic; ?>" alt="<?php print $courtRow["court_name"]; ?>" width="64" height="44" class="rounded border" style="object-fit: cover;">
+                        <?php if ($rowPic != "") { ?>
+                        <img src="<?php print htmlspecialchars($rowPic, ENT_QUOTES, "UTF-8"); ?>" alt="<?php print htmlspecialchars($courtRow["court_name"], ENT_QUOTES, "UTF-8"); ?> court" width="88" height="60" class="rounded border" style="object-fit: cover;">
+                        <?php } else { ?>
+                        <div class="admin-court-photo-missing">Photo missing</div>
+                        <?php } ?>
                       </div>
                       <div class="col-12 col-md-2">
                         <input type="text" name="courtName" class="form-control form-control-sm fw-bold" value="<?php print $courtRow["court_name"]; ?>" required>
@@ -457,21 +504,20 @@ if ($inquiriesRes != false) {
                           <option value="MAINTENANCE" <?php if ($courtRow["status"] == "MAINTENANCE") { ?>selected<?php } ?>>MAINTENANCE</option>
                         </select>
                       </div>
-                      <div class="col-12 col-md-2 d-flex gap-1">
+                      <div class="col-12 col-md-4">
+                        <label class="form-label small fw-bold mb-1">Upload a replacement court photo</label>
+                        <input type="file" name="courtPicFile" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.gif,.webp">
+                        <div class="form-text">Leave blank to keep the current uploaded photo.</div>
+                      </div>
+                      <div class="col-12 col-md-2">
                         <button type="submit" class="btn btn-sm btn-outline-success">Save</button>
+                      </div>
                     </form>
-                        <form action="admin_dashboard.php" method="POST" class="d-inline">
-                          <input type="hidden" name="actionType" value="delete_court">
-                          <input type="hidden" name="courtId" value="<?php print $courtRow["id"]; ?>">
-                          <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
-                        </form>
-                      </div>
-                      <div class="col-12 col-md-6">
-                        <input type="file" name="courtPicFile" class="form-control form-control-sm" accept="image/*">
-                      </div>
-                      <div class="col-12 col-md-6">
-                        <input type="text" name="courtPicUrl" class="form-control form-control-sm" value="<?php print $rowPic; ?>" placeholder="Court image URL or path">
-                      </div>
+                    <form action="admin_dashboard.php" method="POST" class="mt-2">
+                      <input type="hidden" name="actionType" value="delete_court">
+                      <input type="hidden" name="courtId" value="<?php print $courtRow["id"]; ?>">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                    </form>
                   </td>
                 </tr>
                 <?php } ?>

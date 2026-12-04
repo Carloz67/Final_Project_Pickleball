@@ -257,7 +257,7 @@ if ($playsRes != false) {
 
 $courtBookings = [];
 $openPlayBookings = [];
-$myBookingsSql = "SELECT * FROM FP_BOOKINGS WHERE user_id = " . sqlInteger($userId) . " AND status = 'CONFIRMED' ORDER BY id DESC";
+$myBookingsSql = "SELECT B.*, C.court_pic FROM FP_BOOKINGS B LEFT JOIN FP_TIME_SLOTS TS ON B.booking_type = 'COURT' AND B.reference_id = TS.id LEFT JOIN FP_COURTS C ON TS.court_id = C.id WHERE B.user_id = " . sqlInteger($userId) . " AND B.status = 'CONFIRMED' ORDER BY B.id DESC";
 $myRes = sqlsrv_query($conn, $myBookingsSql);
 if ($myRes != false) {
     while ($b = sqlsrv_fetch_array($myRes, SQLSRV_FETCH_ASSOC)) {
@@ -357,9 +357,19 @@ if ($myRes != false) {
                 <div class="card border-0 shadow-sm p-3"><p class="text-muted mb-0">No active court reservations.</p></div>
               <?php } ?>
               <div class="row g-3">
-                <?php foreach ($courtBookings as $cb) { ?>
+                <?php foreach ($courtBookings as $cb) {
+                  $bookingCourtPic = isset($cb["court_pic"]) ? str_replace("\\", "/", trim((string)$cb["court_pic"])) : "";
+                  if (strtolower(substr($bookingCourtPic, 0, 8)) != "uploads/" || strpos($bookingCourtPic, "..") !== false) {
+                    $bookingCourtPic = "";
+                  }
+                ?>
                 <div class="col-12">
                   <div class="card shadow-sm border-0">
+                    <?php if ($bookingCourtPic != "") { ?>
+                    <img class="booking-court-image" src="<?php print htmlspecialchars($bookingCourtPic, ENT_QUOTES, "UTF-8"); ?>" alt="<?php print htmlspecialchars($cb["activity_name"], ENT_QUOTES, "UTF-8"); ?> court" loading="lazy">
+                    <?php } else { ?>
+                    <div class="court-photo-missing booking-court-photo-missing">Court photo not uploaded</div>
+                    <?php } ?>
                     <div class="card-body">
                       <span class="badge bg-primary mb-1"><?php print $cb["booking_date"]; ?></span>
                       <h5 class="card-title fw-bold mb-1"><?php print $cb["activity_name"]; ?></h5>
@@ -498,18 +508,28 @@ if ($myRes != false) {
         <section>
           <h3 class="fw-bold mb-3">Active Courts</h3>
           <?php if (count($filteredCourts) == 0) { ?>
-            <div class="card p-3 mb-4"><p class="text-muted mb-0">No courts listed yet.</p></div>
+            <div class="card p-3 mb-4"><p class="text-muted mb-0">No active courts are listed yet. Photos appear after a facility manager uploads a court photo.</p></div>
           <?php } else { ?>
           <div class="row g-3 mb-4">
-            <?php foreach ($filteredCourts as $fc) { ?>
+            <?php foreach ($filteredCourts as $fc) {
+              $courtPic = str_replace("\\", "/", trim((string)$fc["court_pic"]));
+              if (strtolower(substr($courtPic, 0, 8)) != "uploads/" || strpos($courtPic, "..") !== false) {
+                $courtPic = "";
+              }
+            ?>
             <div class="col-12 col-md-4">
-              <div class="card h-100">
+              <article class="card h-100 court-listing-card">
+                <?php if ($courtPic != "") { ?>
+                <img class="court-card-image" src="<?php print htmlspecialchars($courtPic, ENT_QUOTES, "UTF-8"); ?>" alt="<?php print htmlspecialchars($fc["court_name"], ENT_QUOTES, "UTF-8"); ?> court" loading="lazy">
+                <?php } else { ?>
+                <div class="court-photo-missing">Court photo not uploaded</div>
+                <?php } ?>
                 <div class="card-body">
                   <span class="badge bg-primary mb-2">P<?php print $fc["hourly_rate"]; ?> / hr</span>
                   <h5 class="fw-bold mb-1"><?php print $fc["court_name"]; ?></h5>
                   <p class="text-muted small mb-0"><?php print $fc["location"]; ?> &bull; <?php print $fc["court_type"]; ?></p>
                 </div>
-              </div>
+              </article>
             </div>
             <?php } ?>
           </div>
