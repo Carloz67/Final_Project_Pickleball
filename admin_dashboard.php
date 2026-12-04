@@ -24,6 +24,31 @@ function sqlDecimal($value)
     return number_format((float)$value, 2, ".", "");
 }
 
+function changeBookingCapacity($conn, $booking, $direction)
+{
+    $bookingId = (int)$booking["reference_id"];
+    $quantity = (int)$booking["slots_booked"];
+    if ($booking["booking_type"] == "COURT") {
+        if ($direction == "release") {
+            $sql = "UPDATE FP_TIME_SLOTS SET booked_slots = CASE WHEN booked_slots - " . sqlInteger($quantity) . " < 0 THEN 0 ELSE booked_slots - " . sqlInteger($quantity) . " END WHERE id = " . sqlInteger($bookingId);
+        } else {
+            $sql = "UPDATE FP_TIME_SLOTS SET booked_slots = booked_slots + " . sqlInteger($quantity) . " WHERE id = " . sqlInteger($bookingId) . " AND status = 'OPEN' AND booked_slots + " . sqlInteger($quantity) . " <= total_slots";
+        }
+    } elseif ($booking["booking_type"] == "OPEN_PLAY") {
+        if ($direction == "release") {
+            $confirmedCount = "ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = FP_OPEN_PLAYS.id AND B.status = 'CONFIRMED'), 0)";
+            $sql = "UPDATE FP_OPEN_PLAYS SET booked_slots = CASE WHEN " . $confirmedCount . " - " . sqlInteger($quantity) . " < 0 THEN 0 ELSE " . $confirmedCount . " - " . sqlInteger($quantity) . " END WHERE id = " . sqlInteger($bookingId);
+        } else {
+            $confirmedCount = "ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = FP_OPEN_PLAYS.id AND B.status = 'CONFIRMED'), 0)";
+            $sql = "UPDATE FP_OPEN_PLAYS SET booked_slots = " . $confirmedCount . " + " . sqlInteger($quantity) . " WHERE id = " . sqlInteger($bookingId) . " AND " . $confirmedCount . " + " . sqlInteger($quantity) . " <= max_slots";
+        }
+    } else {
+        return false;
+    }
+    $result = sqlsrv_query($conn, $sql);
+    return $result != false && ($direction == "release" || sqlsrv_rows_affected($result) == 1);
+}
+
 session_start();
 
 if (!isset($_SESSION["user_id"])) {
@@ -269,24 +294,48 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         }
     } elseif ($actionType == "update_booking_status") {
         $bookingId = (int)$_POST["bookingId"];
-        $newBookingStatus = $_POST["newBookingStatus"];
-        $sql = "UPDATE FP_BOOKINGS SET status = " . sqlLiteral($newBookingStatus) . " WHERE id = " . sqlInteger($bookingId);
-        $result = sqlsrv_query($conn, $sql);
-        if ($result != false) {
-            $statusMessage = "Booking #" . $bookingId . " updated to " . $newBookingStatus . ".";
-            $statusType = "success";
-        } else {
-            $statusMessage = "Could not update booking.";
+        $newBookingStatus = isset($_POST["newBookingStatus"]) ? $_POST["newBookingStatus"] : "";
+        $bookingRes = sqlsrv_query($conn, "SELECT * FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId));
+        $bookingData = $bookingRes != false ? sqlsrv_fetch_array($bookingRes, SQLSRV_FETCH_ASSOC) : null;
+        if ($bookingData == null || ($newBookingStatus != "CONFIRMED" && $newBookingStatus != "CANCELLED")) {
+            $statusMessage = "Could not update booking status.";
             $statusType = "danger";
+        } else {
+            $needsCapacityChange = ($bookingData["status"] == "CONFIRMED" && $newBookingStatus == "CANCELLED") || ($bookingData["status"] == "CANCELLED" && $newBookingStatus == "CONFIRMED");
+            $capacityDirection = $newBookingStatus == "CANCELLED" ? "release" : "reserve";
+            $transactionStarted = sqlsrv_begin_transaction($conn);
+            $capacityOk = $transactionStarted && (!$needsCapacityChange || changeBookingCapacity($conn, $bookingData, $capacityDirection));
+            $statusOk = false;
+            if ($capacityOk) {
+                $statusSql = "UPDATE FP_BOOKINGS SET status = " . sqlLiteral($newBookingStatus) . " WHERE id = " . sqlInteger($bookingId) . " AND status = " . sqlLiteral($bookingData["status"]);
+                $statusResult = sqlsrv_query($conn, $statusSql);
+                $statusOk = $statusResult != false && sqlsrv_rows_affected($statusResult) == 1;
+            }
+            if ($statusOk && sqlsrv_commit($conn)) {
+                $statusMessage = "Booking #" . $bookingId . " updated to " . $newBookingStatus . ".";
+                $statusType = "success";
+            } else {
+                if ($transactionStarted) {
+                    sqlsrv_rollback($conn);
+                }
+                $statusMessage = $needsCapacityChange && $capacityDirection == "reserve" ? "Could not confirm this booking because capacity is full." : "Could not update booking.";
+                $statusType = "danger";
+            }
         }
     } elseif ($actionType == "delete_booking") {
         $bookingId = (int)$_POST["bookingId"];
-        $sql = "DELETE FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId);
-        $result = sqlsrv_query($conn, $sql);
-        if ($result != false) {
+        $bookingRes = sqlsrv_query($conn, "SELECT * FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId));
+        $bookingData = $bookingRes != false ? sqlsrv_fetch_array($bookingRes, SQLSRV_FETCH_ASSOC) : null;
+        $transactionStarted = $bookingData != null ? sqlsrv_begin_transaction($conn) : false;
+        $capacityOk = $transactionStarted && ($bookingData["status"] != "CONFIRMED" || changeBookingCapacity($conn, $bookingData, "release"));
+        $deleteResult = $capacityOk ? sqlsrv_query($conn, "DELETE FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId)) : false;
+        if ($deleteResult != false && sqlsrv_rows_affected($deleteResult) == 1 && sqlsrv_commit($conn)) {
             $statusMessage = "Booking #" . $bookingId . " removed.";
             $statusType = "warning";
         } else {
+            if ($transactionStarted) {
+                sqlsrv_rollback($conn);
+            }
             $statusMessage = "Could not remove booking.";
             $statusType = "danger";
         }
@@ -321,9 +370,10 @@ if ($slotsRes != false) {
 }
 
 $playsList = [];
-$playsRes = sqlsrv_query($conn, "SELECT * FROM FP_OPEN_PLAYS ORDER BY play_date ASC, id DESC");
+$playsRes = sqlsrv_query($conn, "SELECT OP.*, ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = OP.id AND B.status = 'CONFIRMED'), 0) AS confirmed_slots FROM FP_OPEN_PLAYS OP ORDER BY OP.play_date ASC, OP.id DESC");
 if ($playsRes != false) {
     while ($r = sqlsrv_fetch_array($playsRes, SQLSRV_FETCH_ASSOC)) {
+        $r["booked_slots"] = (int)$r["confirmed_slots"];
         $playsList[] = $r;
     }
 }

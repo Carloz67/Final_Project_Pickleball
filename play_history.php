@@ -53,7 +53,7 @@ if ($conn == false) {
 
 $userId = $_SESSION["user_id"];
 $historyRows = [];
-$historySql = "SELECT * FROM FP_PLAY_HISTORY WHERE user_id = " . sqlInteger($userId) . " ORDER BY id DESC";
+$historySql = "SELECT B.id, CONCAT('Booking #', B.id) AS receipt_no, B.booking_type, B.activity_name, B.venue_name, B.booking_date AS play_date, B.time_slot, B.slots_booked AS slots_count, B.total_amount AS amount_paid, B.status FROM FP_BOOKINGS B WHERE B.user_id = " . sqlInteger($userId) . " AND B.status IN ('CONFIRMED', 'CANCELLED') ORDER BY B.id DESC";
 $historyResult = sqlsrv_query($conn, $historySql);
 if ($historyResult != false) {
     while ($r = sqlsrv_fetch_array($historyResult, SQLSRV_FETCH_ASSOC)) {
@@ -87,13 +87,13 @@ if ($historyResult != false) {
             <div class="card shadow-sm border-0 p-4">
               <div class="card-body">
                 <h2 class="card-title text-center fw-bold mb-2">Play History &amp; Receipts</h2>
-                <p class="text-center text-muted mb-4">Past court rentals, open play joins, and cancellation receipts.</p>
+                <p class="text-center text-muted mb-4">Your confirmed and cancelled court bookings and Open Play joins.</p>
 
                 <div class="table-responsive mb-4">
                   <table class="table table-bordered align-middle">
                     <thead class="table-light">
                       <tr>
-                        <th>Receipt #</th>
+                        <th>Booking #</th>
                         <th>Type</th>
                         <th>Activity / Court</th>
                         <th>Venue</th>
@@ -106,7 +106,7 @@ if ($historyResult != false) {
                     <tbody>
                       <?php if (count($historyRows) == 0) { ?>
                       <tr>
-                        <td colspan="8" class="text-center text-muted">No play history or receipts yet.</td>
+                        <td colspan="8" class="text-center text-muted">No confirmed or cancelled bookings yet.</td>
                       </tr>
                       <?php } ?>
                       <?php foreach ($historyRows as $h) { ?>

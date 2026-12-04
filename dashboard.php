@@ -52,6 +52,8 @@ if ($conn == false) {
 }
 
 $userId = $_SESSION["user_id"];
+$bookingNotice = isset($_SESSION["booking_notice"]) ? $_SESSION["booking_notice"] : "";
+unset($_SESSION["booking_notice"]);
 $statusMessage = "";
 $statusType = "success";
 
@@ -89,7 +91,7 @@ if ($userRow["skill_level"] != "") {
     $playerSkill = $userRow["skill_level"];
 }
 
-$selectedDate = isset($_GET["filterDate"]) && $_GET["filterDate"] != "" ? $_GET["filterDate"] : date("Y-m-d");
+$selectedDate = isset($_GET["filterDate"]) && preg_match("/^\d{4}-\d{2}-\d{2}$/", (string)$_GET["filterDate"]) ? $_GET["filterDate"] : "";
 $selectedCourtId = isset($_GET["courtId"]) ? (int)$_GET["courtId"] : 0;
 $selectedSlotId = 0;
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
@@ -114,16 +116,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $slotId = (int)$_POST["slotId"];
         $slotsQty = max(1, (int)$_POST["slotsQty"]);
 
-        $slotCheckSql = "SELECT TS.*, C.court_name, C.location, C.hourly_rate FROM FP_TIME_SLOTS TS INNER JOIN FP_COURTS C ON TS.court_id = C.id WHERE TS.id = " . sqlInteger($slotId) . " AND TS.slot_date = " . sqlLiteral($selectedDate);
-        if ($selectedCourtId > 0) {
-            $slotCheckSql .= " AND TS.court_id = " . sqlInteger($selectedCourtId);
-        }
+        $slotCheckSql = "SELECT TS.*, C.court_name, C.location, C.hourly_rate FROM FP_TIME_SLOTS TS INNER JOIN FP_COURTS C ON TS.court_id = C.id WHERE TS.id = " . sqlInteger($slotId) . " AND TS.slot_date = " . sqlLiteral($selectedDate) . " AND TS.court_id = " . sqlInteger($selectedCourtId) . " AND TS.status = 'OPEN' AND TS.booked_slots < TS.total_slots AND C.status = 'ACTIVE'";
         $slotCheck = sqlsrv_query($conn, $slotCheckSql);
         $slotData = $slotCheck != false ? sqlsrv_fetch_array($slotCheck, SQLSRV_FETCH_ASSOC) : null;
 
         if ($slotData != null) {
             $available = (int)$slotData["total_slots"] - (int)$slotData["booked_slots"];
-            if ($slotData["status"] == "OPEN" && $slotsQty <= $available) {
+            if ($selectedCourtId > 0 && $selectedDate != "" && $slotData["status"] == "OPEN" && $slotsQty <= $available) {
                 $totalPrice = $slotsQty * (float)$slotData["hourly_rate"];
                 $receiptNo = "PKB-" . date("Ymd") . "-" . rand(1000, 9999);
                 $bookingSql = "INSERT INTO FP_BOOKINGS (user_id, booking_type, reference_id, activity_name, venue_name, booking_date, time_slot, slots_booked, total_amount, status) VALUES (" .
@@ -131,19 +130,23 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     sqlLiteral($slotData["location"]) . ", " . sqlLiteral($slotData["slot_date"]) . ", " .
                     sqlLiteral($slotData["time_slot"]) . ", " . sqlInteger($slotsQty) . ", " . sqlDecimal($totalPrice) . ", 'CONFIRMED')";
                 $insBooking = sqlsrv_query($conn, $bookingSql);
-                $updateSlotSql = "UPDATE FP_TIME_SLOTS SET booked_slots = booked_slots + " . sqlInteger($slotsQty) . " WHERE id = " . sqlInteger($slotId);
-                sqlsrv_query($conn, $updateSlotSql);
+                if ($insBooking != false) {
+                    $updateSlotSql = "UPDATE FP_TIME_SLOTS SET booked_slots = booked_slots + " . sqlInteger($slotsQty) . " WHERE id = " . sqlInteger($slotId);
+                    sqlsrv_query($conn, $updateSlotSql);
+                }
                 $historySql = "INSERT INTO FP_PLAY_HISTORY (receipt_no, user_id, booking_type, activity_name, venue_name, play_date, time_slot, slots_count, amount_paid, status) VALUES (" .
                     sqlLiteral($receiptNo) . ", " . sqlInteger($userId) . ", 'COURT', " . sqlLiteral($slotData["court_name"]) . ", " .
                     sqlLiteral($slotData["location"]) . ", " . sqlLiteral($slotData["slot_date"]) . ", " .
                     sqlLiteral($slotData["time_slot"]) . ", " . sqlInteger($slotsQty) . ", " . sqlDecimal($totalPrice) . ", 'CONFIRMED')";
                 sqlsrv_query($conn, $historySql);
                 if ($insBooking != false) {
-                    $statusMessage = "Court booked ($slotsQty slot/s). Receipt: $receiptNo.";
-                    $statusType = "success";
+                    $_SESSION["booking_notice"] = "Booking successful! $slotsQty court(s) booked. Receipt: $receiptNo.";
+                    sqlsrv_close($conn);
+                    header("Location: dashboard.php#top");
+                    exit();
                 }
             } else {
-                $statusMessage = "Not enough open slots available for this time slot.";
+            $statusMessage = "Choose no more courts than are available for this time.";
                 $statusType = "danger";
             }
         } else {
@@ -152,14 +155,21 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         }
     } elseif ($actionType == "join_open_play") {
         $playId = (int)$_POST["playId"];
-        $slotsQty = max(1, (int)$_POST["slotsQty"]);
+        $slotsQty = isset($_POST["slotsQty"]) ? max(1, (int)$_POST["slotsQty"]) : 1;
 
-        $playCheck = sqlsrv_query($conn, "SELECT * FROM FP_OPEN_PLAYS WHERE id = " . sqlInteger($playId));
+        $playCheckSql = "SELECT OP.*, ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = OP.id AND B.status = 'CONFIRMED'), 0) AS confirmed_slots FROM FP_OPEN_PLAYS OP WHERE OP.id = " . sqlInteger($playId);
+        $playCheck = sqlsrv_query($conn, $playCheckSql);
         $playData = $playCheck != false ? sqlsrv_fetch_array($playCheck, SQLSRV_FETCH_ASSOC) : null;
-
         if ($playData != null) {
+            $playData["booked_slots"] = (int)$playData["confirmed_slots"];
+        }
+        $existingJoinSql = "SELECT id FROM FP_BOOKINGS WHERE user_id = " . sqlInteger($userId) . " AND booking_type = 'OPEN_PLAY' AND reference_id = " . sqlInteger($playId) . " AND status = 'CONFIRMED'";
+        $existingJoinRes = sqlsrv_query($conn, $existingJoinSql);
+        $existingJoin = $existingJoinRes != false ? sqlsrv_fetch_array($existingJoinRes, SQLSRV_FETCH_ASSOC) : null;
+
+        if ($playData != null && $existingJoin == null) {
             $available = (int)$playData["max_slots"] - (int)$playData["booked_slots"];
-            if ($slotsQty <= $available) {
+            if ($available >= 1 && $slotsQty <= $available) {
                 $totalPrice = $slotsQty * (float)$playData["fee"];
                 $receiptNo = "PKB-" . date("Ymd") . "-" . rand(1000, 9999);
                 $bookingSql = "INSERT INTO FP_BOOKINGS (user_id, booking_type, reference_id, activity_name, venue_name, booking_date, time_slot, slots_booked, total_amount, status) VALUES (" .
@@ -167,50 +177,69 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                     sqlLiteral($playData["venue_name"]) . ", " . sqlLiteral($playData["play_date"]) . ", " .
                     sqlLiteral($playData["time_slot"]) . ", " . sqlInteger($slotsQty) . ", " . sqlDecimal($totalPrice) . ", 'CONFIRMED')";
                 $insPlay = sqlsrv_query($conn, $bookingSql);
-                $updatePlaySql = "UPDATE FP_OPEN_PLAYS SET booked_slots = booked_slots + " . sqlInteger($slotsQty) . " WHERE id = " . sqlInteger($playId);
-                sqlsrv_query($conn, $updatePlaySql);
+                if ($insPlay != false) {
+                    $updatePlaySql = "UPDATE FP_OPEN_PLAYS SET booked_slots = ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = FP_OPEN_PLAYS.id AND B.status = 'CONFIRMED'), 0) WHERE id = " . sqlInteger($playId);
+                    sqlsrv_query($conn, $updatePlaySql);
+                }
                 $historySql = "INSERT INTO FP_PLAY_HISTORY (receipt_no, user_id, booking_type, activity_name, venue_name, play_date, time_slot, slots_count, amount_paid, status) VALUES (" .
                     sqlLiteral($receiptNo) . ", " . sqlInteger($userId) . ", 'OPEN_PLAY', " . sqlLiteral($playData["title"]) . ", " .
                     sqlLiteral($playData["venue_name"]) . ", " . sqlLiteral($playData["play_date"]) . ", " .
                     sqlLiteral($playData["time_slot"]) . ", " . sqlInteger($slotsQty) . ", " . sqlDecimal($totalPrice) . ", 'CONFIRMED')";
                 sqlsrv_query($conn, $historySql);
                 if ($insPlay != false) {
-                    $statusMessage = "Joined " . $playData["title"] . " ($slotsQty slot/s). Receipt: $receiptNo.";
-                    $statusType = "success";
+                    $_SESSION["booking_notice"] = "Booking successful! Joined " . $playData["title"] . " for $slotsQty player(s). Receipt: $receiptNo.";
+                    sqlsrv_close($conn);
+                    header("Location: dashboard.php#top");
+                    exit();
                 }
             } else {
-                $statusMessage = "Only $available slot(s) remaining for this Open Play.";
+                $statusMessage = $available < 1 ? "This Open Play is full." : "Only $available slot(s) remain for this Open Play.";
                 $statusType = "danger";
             }
+        } elseif ($existingJoin != null) {
+            $statusMessage = "Your account has already joined this Open Play.";
+            $statusType = "warning";
         }
     } elseif ($actionType == "cancel_booking") {
         $bookingId = (int)$_POST["bookingId"];
-        $bCheckSql = "SELECT * FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId) . " AND user_id = " . sqlInteger($userId);
+        $bCheckSql = "SELECT * FROM FP_BOOKINGS WHERE id = " . sqlInteger($bookingId) . " AND user_id = " . sqlInteger($userId) . " AND status = 'CONFIRMED'";
         $bCheck = sqlsrv_query($conn, $bCheckSql);
         $bRow = $bCheck != false ? sqlsrv_fetch_array($bCheck, SQLSRV_FETCH_ASSOC) : null;
 
         if ($bRow != null) {
-            if ($bRow["booking_type"] == "COURT") {
+            $beginResult = sqlsrv_begin_transaction($conn);
+            if ($beginResult == false) {
+                $statusMessage = "Could not start cancellation. Please try again.";
+                $statusType = "danger";
+            } else {
+            $cancelSql = "UPDATE FP_BOOKINGS SET status = 'CANCELLED' WHERE id = " . sqlInteger($bookingId) . " AND user_id = " . sqlInteger($userId) . " AND status = 'CONFIRMED'";
+            $cancelResult = sqlsrv_query($conn, $cancelSql);
+            $capacityResult = false;
+            if ($cancelResult != false && sqlsrv_rows_affected($cancelResult) == 1 && $bRow["booking_type"] == "COURT") {
                 $qty = sqlInteger($bRow["slots_booked"]);
                 $referenceId = sqlInteger($bRow["reference_id"]);
                 $releaseSql = "UPDATE FP_TIME_SLOTS SET booked_slots = CASE WHEN booked_slots - " . $qty . " < 0 THEN 0 ELSE booked_slots - " . $qty . " END WHERE id = " . $referenceId;
-                sqlsrv_query($conn, $releaseSql);
-            } elseif ($bRow["booking_type"] == "OPEN_PLAY") {
-                $qty = sqlInteger($bRow["slots_booked"]);
+                $capacityResult = sqlsrv_query($conn, $releaseSql);
+            } elseif ($cancelResult != false && sqlsrv_rows_affected($cancelResult) == 1 && $bRow["booking_type"] == "OPEN_PLAY") {
                 $referenceId = sqlInteger($bRow["reference_id"]);
-                $releaseSql = "UPDATE FP_OPEN_PLAYS SET booked_slots = CASE WHEN booked_slots - " . $qty . " < 0 THEN 0 ELSE booked_slots - " . $qty . " END WHERE id = " . $referenceId;
-                sqlsrv_query($conn, $releaseSql);
+                $releaseSql = "UPDATE FP_OPEN_PLAYS SET booked_slots = ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = FP_OPEN_PLAYS.id AND B.status = 'CONFIRMED'), 0) WHERE id = " . $referenceId;
+                $capacityResult = sqlsrv_query($conn, $releaseSql);
             }
-            $cancelSql = "UPDATE FP_BOOKINGS SET status = 'CANCELLED' WHERE id = " . sqlInteger($bookingId) . " AND user_id = " . sqlInteger($userId);
-            sqlsrv_query($conn, $cancelSql);
+            if ($cancelResult != false && sqlsrv_rows_affected($cancelResult) == 1 && $capacityResult != false && sqlsrv_commit($conn)) {
             $receiptNo = "CNL-" . date("Ymd") . "-" . rand(1000, 9999);
             $historySql = "INSERT INTO FP_PLAY_HISTORY (receipt_no, user_id, booking_type, activity_name, venue_name, play_date, time_slot, slots_count, amount_paid, status) VALUES (" .
                 sqlLiteral($receiptNo) . ", " . sqlInteger($userId) . ", " . sqlLiteral($bRow["booking_type"]) . ", " .
                 sqlLiteral($bRow["activity_name"]) . ", " . sqlLiteral($bRow["venue_name"]) . ", " .
                 sqlLiteral($bRow["booking_date"]) . ", " . sqlLiteral($bRow["time_slot"]) . ", " . sqlInteger($bRow["slots_booked"]) . ", 0.00, 'CANCELLED')";
             sqlsrv_query($conn, $historySql);
-            $statusMessage = "Booking cancelled and slot(s) released.";
+            $statusMessage = "Booking cancelled and court capacity released.";
             $statusType = "warning";
+            } else {
+                sqlsrv_rollback($conn);
+                $statusMessage = "Could not cancel the booking. Please refresh and try again.";
+                $statusType = "danger";
+            }
+            }
         }
     }
 }
@@ -224,33 +253,68 @@ if ($courtRes != false) {
     }
 }
 
-$slotDateSql = sqlLiteral($selectedDate);
-$slotSql = "SELECT TS.*, C.court_name, C.location, C.hourly_rate FROM FP_TIME_SLOTS TS INNER JOIN FP_COURTS C ON TS.court_id = C.id WHERE TS.slot_date = " . $slotDateSql . " AND TS.status = 'OPEN' AND C.status = 'ACTIVE' AND TS.booked_slots < TS.total_slots";
-if ($selectedCourtId > 0) {
-    $slotSql .= " AND TS.court_id = " . sqlInteger($selectedCourtId);
+$validCourtIds = array_map(function ($court) { return (int)$court["id"]; }, $filteredCourts);
+if (!in_array($selectedCourtId, $validCourtIds, true)) {
+    $selectedCourtId = 0;
 }
-$slotSql .= " ORDER BY TS.time_slot ASC, C.court_name ASC";
-$slotRes = sqlsrv_query($conn, $slotSql);
+
+$availableDates = [];
+if ($selectedCourtId > 0) {
+    $dateSql = "SELECT DISTINCT TS.slot_date FROM FP_TIME_SLOTS TS INNER JOIN FP_COURTS C ON TS.court_id = C.id WHERE TS.court_id = " . sqlInteger($selectedCourtId) . " AND TS.status = 'OPEN' AND TS.booked_slots < TS.total_slots AND C.status = 'ACTIVE' AND TS.slot_date >= " . sqlLiteral(date("Y-m-d")) . " ORDER BY TS.slot_date ASC";
+    $dateRes = sqlsrv_query($conn, $dateSql);
+    if ($dateRes != false) {
+        while ($dateRow = sqlsrv_fetch_array($dateRes, SQLSRV_FETCH_ASSOC)) {
+            $dateValue = $dateRow["slot_date"];
+            if ($dateValue instanceof DateTimeInterface) {
+                $dateValue = $dateValue->format("Y-m-d");
+            } else {
+                $dateValue = substr((string)$dateValue, 0, 10);
+            }
+            $availableDates[] = $dateValue;
+        }
+    }
+}
+if (!in_array($selectedDate, $availableDates, true)) {
+    $selectedDate = count($availableDates) > 0 ? $availableDates[0] : "";
+}
+
 $openSlots = [];
-if ($slotRes != false) {
-    while ($s = sqlsrv_fetch_array($slotRes, SQLSRV_FETCH_ASSOC)) {
-        $openSlots[] = $s;
+if ($selectedCourtId > 0 && $selectedDate != "") {
+    $slotSql = "SELECT TS.*, C.court_name, C.location, C.hourly_rate FROM FP_TIME_SLOTS TS INNER JOIN FP_COURTS C ON TS.court_id = C.id WHERE TS.court_id = " . sqlInteger($selectedCourtId) . " AND TS.slot_date = " . sqlLiteral($selectedDate) . " AND TS.status = 'OPEN' AND C.status = 'ACTIVE' AND TS.booked_slots < TS.total_slots ORDER BY TS.time_slot ASC";
+    $slotRes = sqlsrv_query($conn, $slotSql);
+    if ($slotRes != false) {
+        while ($s = sqlsrv_fetch_array($slotRes, SQLSRV_FETCH_ASSOC)) {
+            $openSlots[] = $s;
+        }
+    }
+}
+$selectedCourtCapacity = 1;
+foreach ($openSlots as $courtTimeOption) {
+    if ((int)$courtTimeOption["id"] == $selectedSlotId) {
+        $selectedCourtCapacity = max(1, (int)$courtTimeOption["total_slots"] - (int)$courtTimeOption["booked_slots"]);
+        break;
     }
 }
 
-$playsRes = sqlsrv_query($conn, "SELECT * FROM FP_OPEN_PLAYS ORDER BY play_date ASC, id DESC");
+$playsRes = sqlsrv_query($conn, "SELECT OP.*, ISNULL((SELECT SUM(B.slots_booked) FROM FP_BOOKINGS B WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = OP.id AND B.status = 'CONFIRMED'), 0) AS confirmed_slots FROM FP_OPEN_PLAYS OP ORDER BY OP.play_date ASC, OP.id DESC");
 $openPlays = [];
 if ($playsRes != false) {
     while ($p = sqlsrv_fetch_array($playsRes, SQLSRV_FETCH_ASSOC)) {
+        $p["booked_slots"] = (int)$p["confirmed_slots"];
         $rosterNames = [];
-        $rosterSql = "SELECT U.firstname, U.lastname, B.slots_booked FROM FP_BOOKINGS B INNER JOIN FP_USERS U ON B.user_id = U.id WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = " . sqlInteger($p["id"]) . " AND B.status = 'CONFIRMED'";
+        $joinedByUser = false;
+        $rosterSql = "SELECT U.firstname, U.lastname, B.slots_booked, B.user_id FROM FP_BOOKINGS B INNER JOIN FP_USERS U ON B.user_id = U.id WHERE B.booking_type = 'OPEN_PLAY' AND B.reference_id = " . sqlInteger($p["id"]) . " AND B.status = 'CONFIRMED'";
         $rRes = sqlsrv_query($conn, $rosterSql);
         if ($rRes != false) {
             while ($rRow = sqlsrv_fetch_array($rRes, SQLSRV_FETCH_ASSOC)) {
                 $rosterNames[] = $rRow["firstname"] . " " . $rRow["lastname"] . " (" . $rRow["slots_booked"] . ")";
+                if ((int)$rRow["user_id"] == (int)$userId) {
+                    $joinedByUser = true;
+                }
             }
         }
         $p["roster"] = count($rosterNames) > 0 ? implode(", ", $rosterNames) : "No players registered yet";
+        $p["joined_by_user"] = $joinedByUser;
         $openPlays[] = $p;
     }
 }
@@ -315,6 +379,17 @@ if ($myRes != false) {
         </div>
       </div>
     </nav>
+
+    <?php if ($bookingNotice != "") { ?>
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1090;">
+      <div id="bookingSuccessToast" class="toast align-items-center text-bg-success border-0" role="status" aria-live="polite" aria-atomic="true" data-bs-delay="5500">
+        <div class="d-flex">
+          <div class="toast-body fw-semibold"><?php print htmlspecialchars($bookingNotice, ENT_QUOTES, "UTF-8"); ?></div>
+          <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+      </div>
+    </div>
+    <?php } ?>
 
     <header class="bg-light py-4 border-bottom dashboard-profile-panel">
       <div class="container">
@@ -439,11 +514,14 @@ if ($myRes != false) {
                     <p class="text-muted small mb-0"><strong>Roster:</strong> <?php print $play["roster"]; ?></p>
                   </div>
                   <div class="card-footer bg-transparent border-0">
-                    <?php if ($remSlots > 0) { ?>
+                    <?php if (!empty($play["joined_by_user"])) { ?>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100" disabled>Already joined</button>
+                    <?php } elseif ($remSlots > 0) { ?>
                     <form action="dashboard.php" method="POST" class="d-flex gap-2">
                       <input type="hidden" name="actionType" value="join_open_play">
                       <input type="hidden" name="playId" value="<?php print $play["id"]; ?>">
-                      <input type="number" name="slotsQty" class="form-control form-control-sm" value="1" min="1" max="<?php print $remSlots; ?>" style="max-width: 75px;">
+                      <label for="openPlaySlots<?php print (int)$play["id"]; ?>" class="small fw-bold mb-0 align-self-center">Slots</label>
+                      <input type="number" id="openPlaySlots<?php print (int)$play["id"]; ?>" name="slotsQty" class="form-control form-control-sm" value="1" min="1" max="<?php print $remSlots; ?>" aria-label="Slots" style="max-width: 75px;">
                       <button type="submit" class="btn btn-sm btn-primary flex-grow-1">Join Game</button>
                     </form>
                     <?php } else { ?>
@@ -461,12 +539,12 @@ if ($myRes != false) {
           <h3 class="fw-bold mb-3">Book a Court</h3>
           <div class="booking-panel">
             <p class="text-muted mb-4">Choose a court, a date, and an open time slot.</p>
-            <form action="dashboard.php#book-court" method="POST" class="court-booking-form">
+            <form action="dashboard.php#book-court" method="POST" class="court-booking-form" id="courtBookingForm">
               <div class="court-booking-fields">
                 <div>
                   <label for="courtId" class="form-label fw-bold">Court</label>
-                  <select name="courtId" id="courtId" class="form-select">
-                    <option value="0">All active courts</option>
+                  <select name="courtId" id="courtId" class="form-select" required>
+                    <option value="">Select an active court</option>
                     <?php foreach ($filteredCourts as $courtOption) { ?>
                     <option value="<?php print (int)$courtOption["id"]; ?>" <?php if ($selectedCourtId == (int)$courtOption["id"]) { ?>selected<?php } ?>><?php print htmlspecialchars($courtOption["court_name"] . " · " . $courtOption["location"], ENT_QUOTES, "UTF-8"); ?></option>
                     <?php } ?>
@@ -474,33 +552,44 @@ if ($myRes != false) {
                 </div>
                 <div>
                   <label for="filterDate" class="form-label fw-bold">Date</label>
-                  <input type="date" class="form-control" id="filterDate" name="filterDate" min="<?php print date("Y-m-d"); ?>" value="<?php print htmlspecialchars($selectedDate, ENT_QUOTES, "UTF-8"); ?>" required>
+                  <select class="form-select" id="filterDate" name="filterDate" <?php if (count($availableDates) == 0) { ?>disabled<?php } ?> required>
+                    <?php if ($selectedCourtId == 0) { ?>
+                    <option value="">Select a court first</option>
+                    <?php } elseif (count($availableDates) == 0) { ?>
+                    <option value="">No admin-set dates for this court</option>
+                    <?php } else { ?>
+                    <option value="">Select an available date</option>
+                    <?php foreach ($availableDates as $availableDate) { ?>
+                    <option value="<?php print htmlspecialchars($availableDate, ENT_QUOTES, "UTF-8"); ?>" <?php if ($selectedDate == $availableDate) { ?>selected<?php } ?>><?php print date("F j, Y", strtotime($availableDate)); ?></option>
+                    <?php } ?>
+                    <?php } ?>
+                  </select>
                 </div>
                 <div>
                   <label for="slotId" class="form-label fw-bold">Time</label>
                   <select name="slotId" id="slotId" class="form-select" <?php if (count($openSlots) == 0) { ?>disabled<?php } ?> required>
                     <?php if (count($openSlots) == 0) { ?>
-                    <option value="">No open times for this selection</option>
+                    <option value=""><?php print $selectedCourtId == 0 ? "Select a court first" : "No admin-set times for this court and date"; ?></option>
                     <?php } else { ?>
                     <option value="">Select an open time</option>
                     <?php foreach ($openSlots as $os) { $free = (int)$os["total_slots"] - (int)$os["booked_slots"]; ?>
-                    <option value="<?php print (int)$os["id"]; ?>" <?php if ($selectedSlotId == (int)$os["id"]) { ?>selected<?php } ?>><?php print htmlspecialchars($os["court_name"] . " · " . $os["time_slot"], ENT_QUOTES, "UTF-8"); ?> — <?php print $free; ?> open · P<?php print number_format((float)$os["hourly_rate"], 2); ?> / slot</option>
+                    <option value="<?php print (int)$os["id"]; ?>" data-available="<?php print $free; ?>" <?php if ($selectedSlotId == (int)$os["id"]) { ?>selected<?php } ?>><?php print htmlspecialchars($os["court_name"] . " · " . $os["time_slot"], ENT_QUOTES, "UTF-8"); ?> — <?php print $free; ?> courts open · P<?php print number_format((float)$os["hourly_rate"], 2); ?> / court</option>
                     <?php } ?>
                     <?php } ?>
                   </select>
                 </div>
               </div>
               <div class="court-booking-actions">
-                <button type="submit" name="actionType" value="filter_court_slots" class="btn btn-outline-primary" formnovalidate>Show available times</button>
+                <button type="submit" id="showAvailableTimes" name="actionType" value="filter_court_slots" class="btn btn-outline-primary" formnovalidate>Show available times</button>
                 <div class="court-booking-quantity">
-                  <label for="slotsQty" class="form-label fw-bold mb-1">Slots</label>
-                  <input type="number" name="slotsQty" id="slotsQty" class="form-control" value="1" min="1" required>
+                  <label for="slotsQty" class="form-label fw-bold mb-1">Courts</label>
+                  <input type="number" name="slotsQty" id="slotsQty" class="form-control" value="1" min="1" max="<?php print $selectedCourtCapacity; ?>" required>
                 </div>
                 <button type="submit" name="actionType" value="book_court_slot" class="btn btn-success fw-bold" <?php if (count($openSlots) == 0) { ?>disabled<?php } ?>>Book selected time</button>
               </div>
             </form>
             <?php if (count($openSlots) == 0) { ?>
-            <p class="small text-muted mt-3 mb-0">No court times are open on this date. Choose a different court or date and show availability.</p>
+            <p class="small text-muted mt-3 mb-0"><?php print $selectedCourtId == 0 ? "Choose a court to see dates and times set by the facility manager." : (count($availableDates) == 0 ? "This court has no future dates set by the facility manager." : "No court times are open for the selected court and date."); ?></p>
             <?php } ?>
           </div>
         </section>
@@ -543,7 +632,43 @@ if ($myRes != false) {
       <p class="mb-0 text-muted">PikUrBal - Let the Ball Pick You &copy; 2026</p>
     </footer>
 
+    <script>
+      const courtBookingForm = document.getElementById("courtBookingForm");
+      const filterAvailabilityButton = document.getElementById("showAvailableTimes");
+      const courtSelect = document.getElementById("courtId");
+      const bookingDateSelect = document.getElementById("filterDate");
+      const timeSlotSelect = document.getElementById("slotId");
+      const courtQuantityInput = document.getElementById("slotsQty");
+      function setAvailableCourtLimit() {
+        const selectedTime = timeSlotSelect.options[timeSlotSelect.selectedIndex];
+        const availableCourts = selectedTime ? parseInt(selectedTime.getAttribute("data-available"), 10) : 0;
+        courtQuantityInput.max = availableCourts > 0 ? availableCourts : 1;
+        if (parseInt(courtQuantityInput.value, 10) > availableCourts && availableCourts > 0) {
+          courtQuantityInput.value = availableCourts;
+        }
+      }
+      timeSlotSelect.addEventListener("change", setAvailableCourtLimit);
+      setAvailableCourtLimit();
+      courtSelect.addEventListener("change", function () {
+        timeSlotSelect.value = "";
+        courtBookingForm.requestSubmit(filterAvailabilityButton);
+      });
+      bookingDateSelect.addEventListener("change", function () {
+        timeSlotSelect.value = "";
+        courtBookingForm.requestSubmit(filterAvailabilityButton);
+      });
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-kenU1KFdBIe4zVF0s0G1M5b4hcpxyD9F7jL+jjXkk+Q2h455rYXK/7HAuoJl+0I4" crossorigin="anonymous"></script>
+    <?php if ($bookingNotice != "") { ?>
+    <script>
+      window.addEventListener("DOMContentLoaded", function () {
+        const bookingToast = document.getElementById("bookingSuccessToast");
+        if (bookingToast && window.bootstrap) {
+          bootstrap.Toast.getOrCreateInstance(bookingToast).show();
+        }
+      });
+    </script>
+    <?php } ?>
   </body>
 </html>
 <?php
