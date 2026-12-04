@@ -1,0 +1,81 @@
+body {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT87DYI4BBduZd5Ke1hidxoj0KnNk-DudX3osula_J8yg&s=10") center / cover no-repeat fixed !important;
+}
+
+body.admin-dash {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://cdn.pixabay.com/photo/2023/05/29/07/17/game-8025228_1280.png") center / cover no-repeat fixed !important;
+}
+
+body.player-dash {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT87DYI4BBduZd5Ke1hidxoj0KnNk-DudX3osula_J8yg&s=10") center / cover no-repeat fixed !important;
+}
+
+header#home.bg-light {
+  background: rgba(15, 92, 78, 0.55) !important;
+  color: #ffffff;
+  border-bottom: 2px solid var(--pk-ball) !important;
+}
+
+header#home .lead {
+  color: #e6f3ef !important;
+}
+
+header#home .btn-outline-primary {
+  color: #ffffff;
+  border-color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+header#home .btn-outline-primary:hover,
+header#home .btn-outline-primary:focus {
+  color: #ffffff;
+  background-color: var(--pk-court-dark);
+  border-color: var(--pk-ball);
+}
+
+header#home .hero-photo-box {
+  background-color: rgba(19, 42, 36, 0.45);
+  border: 2px solid var(--pk-ball);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+#famous-courts h2,
+#faq h2 {
+  color: #ffffff;
+}
+
+#famous-courts p.text-muted,
+#faq p.text-muted {
+  color: #d6e8e2 !important;
+}
+
+#famous-courts .card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+#famous-courts .card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 0.75rem 1.5rem rgba(0, 0, 0, 0.25) !important;
+}
+
+#faq.bg-light {
+  background: rgba(10, 66, 56, 0.45) !important;
+}
+
+#faq .accordion-button:not(.collapsed) {
+  background-color: var(--pk-court-light);
+  color: var(--pk-court-dark);
+  font-weight: 600;
+}
+
+#faq .accordion-button:focus {
+  box-shadow: 0 0 0 0.2rem rgba(15, 92, 78, 0.2);
+}
+
+#contact .card {
+  border-top: 4px solid var(--pk-ball) !important;
+}

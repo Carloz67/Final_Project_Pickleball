@@ -1,0 +1,231 @@
+body.admin-dash {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://static.vecteezy.com/system/resources/thumbnails/068/692/556/small/empty-blue-and-green-outdoor-pickleball-court-pickle-ball-photo.jpg") center / cover no-repeat fixed !important;
+}
+
+body.player-dash {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQLL_03UrW8HihEFtqvys5sIKwOyUTuD_CyC5m-Gns5xA&s=10") center / cover no-repeat fixed !important;
+}
+
+body.play-history main.bg-light {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRR0FzocVPnFUuPDHiv80CgKIYJTnL-i0oagrY_omXc5w&s=10") center / cover no-repeat fixed !important;
+}
+
+header.bg-light {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  border-bottom: 2px solid var(--pk-ball) !important;
+}
+
+.table {
+  background-color: var(--pk-surface);
+  border-color: var(--pk-border);
+}
+
+.table thead.table-light th {
+  background-color: var(--pk-court-light);
+  color: var(--pk-court-dark);
+  border-color: var(--pk-border);
+  font-weight: 700;
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.table-bordered > :not(caption) > * > * {
+  border-color: var(--pk-border);
+}
+
+section h3 {
+  color: var(--pk-court-dark);
+  padding-bottom: 0.4rem;
+  border-bottom: 2px solid var(--pk-ball);
+  display: inline-block;
+}
+
+:root {
+  --pk-dashboard-panel-width: 292px;
+  --pk-dashboard-nav-height: 72px;
+}
+
+body.admin-dash,
+body.player-dash {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.admin-dash .navbar,
+body.player-dash .navbar {
+  position: relative;
+  z-index: 30;
+}
+
+.dashboard-profile-panel {
+  position: fixed;
+  z-index: 20;
+  top: var(--pk-dashboard-nav-height);
+  right: 0;
+  bottom: 0;
+  width: var(--pk-dashboard-panel-width);
+  overflow: hidden;
+  padding: 2rem 1.35rem !important;
+  border-bottom: 0 !important;
+  border-left: 1px solid var(--pk-border);
+  background: var(--pk-surface) !important;
+}
+
+.dashboard-profile-panel .container {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.dashboard-profile-panel .row {
+  display: block;
+  margin: 0;
+}
+
+.dashboard-profile-panel .row > * {
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+}
+
+.dashboard-profile-panel .row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.dashboard-profile-panel img {
+  width: 112px !important;
+  height: 112px !important;
+  margin-bottom: 1rem;
+}
+
+.dashboard-profile-panel h2 {
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-profile-panel .text-md-end {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 1.25rem;
+}
+
+.dashboard-profile-panel .text-md-end .btn {
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+}
+
+.dashboard-main-scroll {
+  width: calc(100% - var(--pk-dashboard-panel-width));
+  height: calc(100dvh - var(--pk-dashboard-nav-height));
+  margin-right: var(--pk-dashboard-panel-width);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1.6rem clamp(1rem, 2.4vw, 2.5rem) !important;
+  background: rgba(245, 248, 247, 0.45);
+  scrollbar-color: var(--pk-court) var(--pk-court-light);
+  scrollbar-width: thin;
+}
+
+.dashboard-main-scroll > .container {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+
+.dashboard-welcome h1 {
+  color: var(--pk-court-dark);
+  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  letter-spacing: -0.025em;
+}
+
+.dashboard-main-scroll section h3 {
+  color: var(--pk-court-dark);
+}
+
+.booking-panel {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--pk-border);
+  border-radius: 1rem;
+  background: var(--pk-surface);
+}
+
+.court-booking-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.1rem;
+}
+
+.court-booking-fields .form-label,
+.court-booking-quantity .form-label {
+  color: var(--pk-court-dark);
+}
+
+.court-booking-actions {
+  display: flex;
+  align-items: end;
+  justify-content: flex-end;
+  gap: .75rem;
+  margin-top: 1.25rem;
+}
+
+.court-booking-quantity {
+  width: 112px;
+}
+
+@media (max-width: 900px) {
+  body.admin-dash,
+  body.player-dash {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  body.admin-dash .navbar,
+  body.player-dash .navbar {
+    position: sticky;
+  }
+
+  .dashboard-profile-panel {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    padding: 1.5rem !important;
+    border-left: 0;
+    border-bottom: 1px solid var(--pk-border) !important;
+  }
+
+  .dashboard-main-scroll {
+    width: 100%;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    padding: 1.5rem 1rem !important;
+  }
+
+  .court-booking-fields {
+    grid-template-columns: 1fr;
+    gap: .85rem;
+  }
+
+  .court-booking-actions {
+    justify-content: stretch;
+    flex-wrap: wrap;
+  }
+
+  .court-booking-actions > .btn {
+    flex: 1 1 100%;
+  }
+}

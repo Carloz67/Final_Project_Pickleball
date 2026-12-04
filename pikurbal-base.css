@@ -1,0 +1,100 @@
+:root {
+  --pk-court: #0f5c4e;
+  --pk-court-dark: #0a4238;
+  --pk-court-light: #e6f3ef;
+  --pk-ball: #b8e600;
+  --pk-ball-hover: #a2cc00;
+  --pk-ink: #132a24;
+  --pk-muted: #556b64;
+  --pk-bg: #f5f8f7;
+  --pk-surface: #ffffff;
+  --pk-border: #dce6e2;
+}
+
+body {
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.brand-title {
+  color: #ffffff !important;
+}
+
+.brand-tagline {
+  color: var(--pk-ball) !important;
+}
+
+.navbar.bg-primary {
+  background-color: var(--pk-court) !important;
+  border-bottom: 3px solid var(--pk-ball);
+}
+
+.navbar-brand small {
+  color: var(--pk-ball) !important;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.btn-primary {
+  background-color: var(--pk-court);
+  border-color: var(--pk-court);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+  background-color: var(--pk-court-dark);
+  border-color: var(--pk-court-dark);
+  color: #ffffff;
+}
+
+.btn-outline-primary {
+  color: var(--pk-court);
+  border-color: var(--pk-court);
+  font-weight: 600;
+}
+
+.btn-outline-primary:hover,
+.btn-outline-primary:focus {
+  background-color: var(--pk-court);
+  border-color: var(--pk-court);
+  color: #ffffff;
+}
+
+.btn-success {
+  background-color: var(--pk-ball);
+  border-color: var(--pk-ball);
+  color: var(--pk-ink);
+  font-weight: 700;
+}
+
+.btn-success:hover,
+.btn-success:focus {
+  background-color: var(--pk-ball-hover);
+  border-color: var(--pk-ball-hover);
+  color: var(--pk-ink);
+}
+
+.badge.bg-primary {
+  background-color: var(--pk-court) !important;
+  color: #ffffff;
+}
+
+.badge.bg-success {
+  background-color: var(--pk-ball) !important;
+  color: var(--pk-ink) !important;
+  font-weight: 700;
+}
+
+.card {
+  background-color: var(--pk-surface);
+  border: 1px solid var(--pk-border) !important;
+  border-radius: 0.75rem;
+}
+
+footer {
+  background-color: var(--pk-surface) !important;
+  border-top: 2px solid var(--pk-border) !important;
+}

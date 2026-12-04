@@ -1,0 +1,33 @@
+main.bg-light {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://media.istockphoto.com/id/2023549916/photo/pickleball-racket-and-ball.jpg?s=612x612&w=0&k=20&c=dntQPaXY22GtnKWZYdcxQsmFkFPrgduman4KjLmbtI8=") center / cover no-repeat fixed !important;
+}
+
+body.edit-profile main.bg-light {
+  background: linear-gradient(rgba(10, 66, 56, 0.45), rgba(19, 42, 36, 0.45)),
+              url("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQomvuZgy4ePWMORJB-EpJTf54A1LRyburP1vWUOPZYSg&s=10") center / cover no-repeat fixed !important;
+}
+
+main.bg-light .text-primary {
+  color: #ffffff !important;
+}
+
+main.bg-light > .container > .row > div > .d-flex .text-muted {
+  color: var(--pk-ball) !important;
+}
+
+.card.p-4 {
+  border-top: 4px solid var(--pk-ball) !important;
+  border-radius: 0.85rem;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--pk-court);
+  box-shadow: 0 0 0 0.2rem rgba(15, 92, 78, 0.18);
+}
+
+.form-check-input:checked {
+  background-color: var(--pk-court);
+  border-color: var(--pk-court);
+}
